@@ -17,6 +17,9 @@ public class AppConfig
     [JsonPropertyName("heartbeat")]
     public HeartbeatConfig Heartbeat { get; set; } = new();
 
+    [JsonPropertyName("channels")]
+    public ChannelsConfig Channels { get; set; } = new();
+
     [JsonPropertyName("gateway")]
     public GatewayConfig Gateway { get; set; } = new();
 
@@ -66,6 +69,7 @@ public class AppConfig
                 DuckDuckGo = new DuckDuckGoConfig { Enabled = true, MaxResults = 5 }
             }
         },
+        Channels = new ChannelsConfig(),
         Heartbeat = new HeartbeatConfig { Enabled = true, Interval = 30 },
         Gateway = new GatewayConfig { Host = "0.0.0.0", Port = 18790 }
     };
@@ -98,6 +102,16 @@ public class AppConfig
             cfg.Agents.Defaults.Model = m;
         if (env("TAIWANCLAW_AGENTS_DEFAULTS_WORKSPACE") is string w && w != "")
             cfg.Agents.Defaults.Workspace = w;
+        if (env("TAIWANCLAW_CHANNELS_LINE_ENABLED") is string le)
+            cfg.Channels.Line.Enabled = le.Equals("true", StringComparison.OrdinalIgnoreCase);
+        if (env("TAIWANCLAW_CHANNELS_LINE_CHANNEL_SECRET") is string ls && ls != "")
+            cfg.Channels.Line.ChannelSecret = ls;
+        if (env("TAIWANCLAW_CHANNELS_LINE_CHANNEL_ACCESS_TOKEN") is string la && la != "")
+            cfg.Channels.Line.ChannelAccessToken = la;
+        if (env("TAIWANCLAW_CHANNELS_LINE_WEBHOOK_HOST") is string lh && lh != "")
+            cfg.Channels.Line.WebhookHost = lh;
+        if (env("TAIWANCLAW_CHANNELS_LINE_WEBHOOK_PORT") is string lp && int.TryParse(lp, out var lport))
+            cfg.Channels.Line.WebhookPort = lport;
         if (env("TAIWANCLAW_HEARTBEAT_ENABLED") is string he)
             cfg.Heartbeat.Enabled = he.Equals("true", StringComparison.OrdinalIgnoreCase);
         if (env("TAIWANCLAW_HEARTBEAT_INTERVAL") is string hi && int.TryParse(hi, out var interval))
@@ -227,6 +241,36 @@ public class HeartbeatConfig
 
     [JsonPropertyName("interval")]
     public int Interval { get; set; } = 30;
+}
+
+public class ChannelsConfig
+{
+    [JsonPropertyName("line")]
+    public LineChannelConfig Line { get; set; } = new();
+}
+
+public class LineChannelConfig
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("channel_secret")]
+    public string ChannelSecret { get; set; } = "";
+
+    [JsonPropertyName("channel_access_token")]
+    public string ChannelAccessToken { get; set; } = "";
+
+    [JsonPropertyName("webhook_host")]
+    public string WebhookHost { get; set; } = "localhost";
+
+    [JsonPropertyName("webhook_port")]
+    public int WebhookPort { get; set; } = 18791;
+
+    [JsonPropertyName("webhook_path")]
+    public string WebhookPath { get; set; } = "/webhook/line";
+
+    [JsonPropertyName("allow_from")]
+    public List<string> AllowFrom { get; set; } = new();
 }
 
 public class GatewayConfig

@@ -13,10 +13,10 @@
 └──────┬──────────┬───────────┬────────────────────────────────┘
        │          │           │
        ▼          ▼           ▼
-┌──────────┐ ┌─────────┐ ┌──────────────────────┐
-│ Onboard  │ │AgentLoop│ │  Gateway (長期運行)   │
-│ 初始化   │ │ 直接對話│ │CronService+Heartbeat │
-└──────────┘ └────┬────┘ └──────────┬───────────┘
+┌──────────┐ ┌─────────┐ ┌───────────────────────────────────┐
+│ Onboard  │ │AgentLoop│ │  Gateway (長期運行)                │
+│ 初始化   │ │ 直接對話│ │CronService+Heartbeat+ChannelMgr  │
+└──────────┘ └────┬────┘ └──────────┬────────────────────────┘
                   │                 │
                   ▼                 ▼
           ┌──────────────────────────────┐
@@ -30,6 +30,19 @@
          │ ToolRegistry │ │HttpProvider│
          │  12 個工具   │ │ OpenAI API│
          └──────────────┘ └───────────┘
+                              ▲
+                              │
+         ┌────────────────────┴──────────────────┐
+         │       ChannelManager                  │
+         │  DispatchOutbound → IChannel.SendAsync│
+         └────────────┬─────────────────────────┘
+                      │
+                      ▼
+              ┌──────────────┐
+              │ LineChannel  │
+              │HttpListener  │
+              │LINE Msg API  │
+              └──────────────┘
 ```
 
 ### 核心設計原則
@@ -277,7 +290,80 @@ AgentLoop (發布) ──→ Channel<OutboundMessage> ──→ 外部訂閱
 - `InboundMessage` 包含 Channel、SenderID、ChatID、Content、SessionKey
 - `OutboundMessage` 包含 Channel、ChatID、Content
 
-### 2.5 Session/ — 對話管理
+### 2.5 Channels/ — 通道系統
+
+#### IChannel.cs
+
+通道介面與基底類別，對應 PicoClaw 的 `channels/base.go`：
+
+```csharp
+public interface IChannel
+{
+    string Name { get; }
+    bool IsRunning { get; }
+    bool IsAllowed(string senderID);
+    Task StartAsync(CancellationToken ct);
+    Task StopAsync(CancellationToken ct);
+    Task SendAsync(OutboundMessage msg, CancellationToken ct);
+}
+```
+
+`BaseChannel` 提供：
+- Allowlist 驗證（支援 compound ID `123|username` 格式）
+- `HandleMessage()` 建構 InboundMessage 並發布到 MessageBus
+
+#### ChannelManager.cs
+
+管理所有 channel 的生命週期和 outbound 訊息路由：
+
+- `InitChannels()` — 依 config 初始化已啟用的 channel
+- `StartAllAsync()` — 啟動所有 channel + outbound dispatch 背景 Task
+- `DispatchOutboundAsync()` — 消費 OutboundMessage，跳過內部通道 (cli/system/cron/heartbeat/subagent)，路由到對應 IChannel
+- `StopAllAsync()` — 優雅關閉所有 channel
+
+#### Line/LineChannel.cs
+
+LINE Messaging API 完整實作：
+
+**Inbound（接收）：**
+
+```
+LINE Webhook POST → HttpListener
+  → VerifySignature (HMAC-SHA256, constant-time)
+  → ProcessEventAsync（只處理 "message" 類型）
+  → 群組聊天：@mention 偵測 + 移除 mention 文字
+  → 快取 replyToken (25s 過期) + quoteToken
+  → BaseChannel.HandleMessage → MessageBus
+```
+
+**Outbound（發送）：**
+
+```
+ChannelManager.DispatchOutbound → LineChannel.SendAsync
+  → 嘗試 Reply API (免費，replyToken < 25s)
+  → 失敗 fallback 到 Push API
+  → 支援 quoteToken 引用回覆
+```
+
+**安全機制：**
+- `X-Line-Signature` HMAC-SHA256 驗證（`CryptographicOperations.FixedTimeEquals`）
+- Request body 大小限制 1MB
+- Allowlist 存取控制
+
+**LINE API 端點：**
+
+| 端點 | 用途 |
+|------|------|
+| `/v2/bot/info` | 取得 bot 資訊（啟動時） |
+| `/v2/bot/message/reply` | Reply API（免費） |
+| `/v2/bot/message/push` | Push API（計費） |
+| `/v2/bot/chat/loading/start` | 顯示載入動畫 |
+
+#### Line/LineTypes.cs
+
+LINE webhook 事件的 JSON 反序列化型別（LineEvent、LineSource、LineMessage、LineMentionee）。
+
+### 2.6 Session/ — 對話管理
 
 `SessionManager` 使用 `ConcurrentDictionary<string, SessionData>` 管理所有 session。
 
@@ -324,6 +410,16 @@ TruncateHistory() → 摘要後只保留最近 N 則
       "duckduckgo": { "enabled": true, "max_results": 5 }
     }
   },
+  "channels": {
+    "line": {
+      "enabled": false,
+      "channel_secret": "",
+      "channel_access_token": "",
+      "webhook_host": "localhost",
+      "webhook_port": 18791,
+      "webhook_path": "/webhook/line"
+    }
+  },
   "heartbeat": { "enabled": true, "interval": 30 },
   "gateway": { "host": "0.0.0.0", "port": 18790 }
 }
@@ -337,8 +433,13 @@ TruncateHistory() → 摘要後只保留最近 N 則
 | `TAIWANCLAW_AGENTS_DEFAULTS_WORKSPACE` | 工作空間路徑 |
 | `TAIWANCLAW_HEARTBEAT_ENABLED` | 心跳服務開關 |
 | `TAIWANCLAW_HEARTBEAT_INTERVAL` | 心跳間隔（秒） |
+| `TAIWANCLAW_CHANNELS_LINE_ENABLED` | LINE 通道開關 |
+| `TAIWANCLAW_CHANNELS_LINE_CHANNEL_SECRET` | LINE Channel Secret |
+| `TAIWANCLAW_CHANNELS_LINE_CHANNEL_ACCESS_TOKEN` | LINE Channel Access Token |
+| `TAIWANCLAW_CHANNELS_LINE_WEBHOOK_HOST` | LINE Webhook 監聽地址 |
+| `TAIWANCLAW_CHANNELS_LINE_WEBHOOK_PORT` | LINE Webhook 監聽埠號 |
 
-### 2.7 Cron/ — 排程服務
+### 2.8 Cron/ — 排程服務
 
 支援三種排程方式：
 
@@ -353,7 +454,7 @@ TruncateHistory() → 摘要後只保留最近 N 則
 - 排程狀態持久化至 `cron/jobs.json`
 - 支援時區設定（`TZ` 欄位，使用 `TimeZoneInfo.FindSystemTimeZoneById`）
 
-### 2.8 Heartbeat/ — 心跳服務
+### 2.9 Heartbeat/ — 心跳服務
 
 定期檢查 `{workspace}/HEARTBEAT.md` 檔案：
 
@@ -361,7 +462,7 @@ TruncateHistory() → 摘要後只保留最近 N 則
 - 預設間隔：30 秒
 - 用途：外部程式可寫入 HEARTBEAT.md 來觸發 Agent 執行
 
-### 2.9 Skills/ — 技能系統
+### 2.10 Skills/ — 技能系統
 
 技能是以目錄結構定義的可擴展框架：
 
@@ -438,18 +539,30 @@ Console 輸出
 ### 3.2 Gateway 模式
 
 ```
+LINE Webhook ──→ LineChannel ──→ MessageBus (Inbound)
+                                      │
+                    ┌──────────────┐   │
+                    │  CronService │───┼── Tick() ──→ AgentLoop
+                    │  (每30秒)    │   │
+                    └──────────────┘   │
+                    ┌──────────────┐   │
+                    │HeartbeatSvc  │───┼── Check() ──→ AgentLoop
+                    │(HEARTBEAT.md)│   │
+                    └──────────────┘   ▼
                     ┌──────────────┐
-                    │  CronService │──── Tick() ──→ AgentLoop
-                    │  (每30秒)    │
-                    └──────────────┘
-                    ┌──────────────┐
-                    │HeartbeatSvc  │──── Check() ──→ AgentLoop
-                    │(HEARTBEAT.md)│
-                    └──────────────┘
-                    ┌──────────────┐
-MessageBus ────────→│  AgentLoop   │────→ MessageBus
-(Inbound)           │  .RunAsync() │      (Outbound)
-                    └──────────────┘
+MessageBus ────────→│  AgentLoop   │────→ MessageBus (Outbound)
+(Inbound)           │  .RunAsync() │            │
+                    └──────────────┘            ▼
+                                    ┌───────────────────┐
+                                    │  ChannelManager    │
+                                    │DispatchOutbound()  │
+                                    └────────┬──────────┘
+                                             │
+                                             ▼
+                                    ┌──────────────┐
+                                    │ LineChannel   │
+                                    │Reply/Push API │
+                                    └──────────────┘
 ```
 
 ---
@@ -462,14 +575,14 @@ MessageBus ────────→│  AgentLoop   │────→ Messag
 | JSON 處理 | encoding/json + gjson | System.Text.Json |
 | HTTP | net/http | HttpClient |
 | 排程 | robfig/cron | Cronos NuGet |
-| 訊息通道 | 9 通道（Telegram, Discord...） | MessageBus 抽象層（無外部通道） |
+| 訊息通道 | 9 通道（Telegram, Discord...） | LINE Webhook（IChannel 可擴展） |
 | 檔案監控 | fsnotify | Timer 輪詢 (Heartbeat) |
 | 安全 | string.Contains 檢查 | Regex 編譯式比對 |
 | 子代理 | goroutine spawn | Task.Run + ToolLoop |
 
 **故意省略的功能：**
 
-- Channel 系統（Telegram、Discord、Slack 等 9 個通訊通道）
+- 其他 Channel（Telegram、Discord、Slack 等 8 個通訊通道，LINE 已移植）
 - 硬體工具（I2C、SPI、GPIO）
 - 語音轉錄（Whisper）
 - 設備監控（USB）
@@ -506,6 +619,12 @@ src/TaiwanClaw/
 │   └── MemoryStore.cs       長期記憶 + 每日筆記
 ├── Bus/
 │   └── MessageBus.cs        System.Threading.Channels 訊息匯流排
+├── Channels/
+│   ├── IChannel.cs          通道介面 + BaseChannel 基底
+│   ├── ChannelManager.cs    通道管理 + outbound dispatch
+│   └── Line/
+│       ├── LineChannel.cs   LINE Messaging API 實作
+│       └── LineTypes.cs     LINE webhook JSON 型別
 ├── Config/
 │   └── AppConfig.cs         設定載入、預設值、環境變數覆蓋
 ├── Cron/
@@ -546,6 +665,7 @@ src/TaiwanClaw/
 | MessageBus | `Channel<T>` (bounded) | 生產者-消費者模式，原生安全 |
 | AgentLoop._summarizing | `ConcurrentDictionary` | 防止重複摘要的並發控制 |
 | SubagentManager._tasks | `Dictionary` + `lock` | 任務清單的存取保護 |
+| LineChannel._replyTokens | `ConcurrentDictionary` | Reply token 快取的並發存取 |
 
 ---
 

@@ -27,7 +27,8 @@ public class MessageBus : IDisposable
 
     public void PublishInbound(InboundMessage msg)
     {
-        _inbound.Writer.TryWrite(msg);
+        if (!_inbound.Writer.TryWrite(msg))
+            Console.Error.WriteLine($"[bus] Inbound channel full, message from {msg.Channel}:{msg.ChatID} dropped");
     }
 
     public async ValueTask<InboundMessage?> ConsumeInboundAsync(CancellationToken ct)

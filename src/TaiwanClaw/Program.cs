@@ -1,5 +1,6 @@
 using TaiwanClaw.Agent;
 using TaiwanClaw.Bus;
+using TaiwanClaw.Channels;
 using TaiwanClaw.Config;
 using TaiwanClaw.Cron;
 using TaiwanClaw.Heartbeat;
@@ -251,6 +252,12 @@ async Task GatewayCmd(string[] cmdArgs)
     heartbeatService.Start();
     Console.WriteLine("✓ Heartbeat service started");
 
+    // Channel manager
+    var channelManager = new ChannelManager(cfg, bus);
+    var enabledChannels = channelManager.GetEnabledChannels();
+    if (enabledChannels.Count > 0)
+        Console.WriteLine($"✓ Channels enabled: {string.Join(", ", enabledChannels)}");
+
     Console.WriteLine("✓ Gateway started");
     Console.WriteLine("Press Ctrl+C to stop");
 
@@ -261,7 +268,10 @@ async Task GatewayCmd(string[] cmdArgs)
         cts.Cancel();
     };
 
+    await channelManager.StartAllAsync(cts.Token);
     await agentLoop.RunAsync(cts.Token);
+
+    await channelManager.StopAllAsync(CancellationToken.None);
     Console.WriteLine("\n✓ Gateway stopped");
 }
 
@@ -289,6 +299,10 @@ void StatusCmd()
         PrintProviderStatus("Zhipu", cfg.Providers.Zhipu.ApiKey);
         PrintProviderStatus("Groq", cfg.Providers.Groq.ApiKey);
         PrintProviderStatus("DeepSeek", cfg.Providers.DeepSeek.ApiKey);
+
+        Console.WriteLine();
+        Console.WriteLine("Channels:");
+        Console.WriteLine($"  LINE: {(cfg.Channels.Line.Enabled ? $"enabled (:{cfg.Channels.Line.WebhookPort})" : "disabled")}");
     }
     catch (Exception ex)
     {

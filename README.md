@@ -13,6 +13,7 @@ Windows 專用的個人 AI 助手，從 [PicoClaw](https://github.com/sipeed/pic
 - **心跳服務** — 定期檢查 HEARTBEAT.md 自動觸發
 - **技能系統** — 可擴展的 SKILL.md 框架，workspace + global 雙層載入
 - **子代理** — SpawnTool (非同步) + SubagentTool (同步) 任務委派
+- **LINE Webhook** — LINE Messaging API 整合，支援 1:1 與群組聊天
 
 ## 快速開始
 
@@ -58,6 +59,27 @@ taiwanclaw onboard
 ```bash
 set TAIWANCLAW_AGENTS_DEFAULTS_MODEL=gpt-4o
 ```
+
+### 設定 LINE Webhook（選用）
+
+在 [LINE Developers Console](https://developers.line.biz/) 建立 Messaging API channel，然後在 `config.json` 加入：
+
+```json
+{
+  "channels": {
+    "line": {
+      "enabled": true,
+      "channel_secret": "YOUR_CHANNEL_SECRET",
+      "channel_access_token": "YOUR_CHANNEL_ACCESS_TOKEN",
+      "webhook_host": "localhost",
+      "webhook_port": 18791,
+      "webhook_path": "/webhook/line"
+    }
+  }
+}
+```
+
+啟動 gateway 後，LINE webhook 會在 `http://localhost:18791/webhook/line/` 監聽。搭配 ngrok 或反向代理暴露給 LINE Platform。
 
 ### 使用
 
@@ -110,6 +132,8 @@ taiwanclaw status
 src/TaiwanClaw/
 ├── Agent/          AgentLoop, ContextBuilder, MemoryStore
 ├── Bus/            MessageBus (System.Threading.Channels)
+├── Channels/       IChannel, BaseChannel, ChannelManager
+│   └── Line/       LineChannel, LineTypes
 ├── Config/         AppConfig + 所有設定類別
 ├── Cron/           CronService (Cronos NuGet)
 ├── Heartbeat/      HeartbeatService
@@ -126,7 +150,7 @@ TaiwanClaw 是 PicoClaw 的 Windows 子集移植，**故意省略**了以下功�
 
 | 功能 | 原因 |
 |------|------|
-| Channel 系統 (Telegram, Discord, etc.) | Windows 桌面不需要多平台訊息整合 |
+| 其他 Channel (Telegram, Discord, etc.) | 目前僅支援 LINE，其餘未移植 |
 | 硬體工具 (I2C, SPI) | Windows 無 Linux 硬體介面 |
 | 語音轉錄 | 依賴平台特定 API |
 | 設備監控 (USB) | 未列入初期範圍 |
