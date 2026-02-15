@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace TaiwanClaw.Tools;
@@ -58,10 +59,12 @@ public class ExecTool : SandboxedTool, ITool
 
         try
         {
+            // Use -EncodedCommand to avoid shell escaping issues with special characters
+            var encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(command));
             var psi = new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -NonInteractive -Command {command}",
+                Arguments = $"-NoProfile -NonInteractive -EncodedCommand {encodedCommand}",
                 WorkingDirectory = cwd,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,

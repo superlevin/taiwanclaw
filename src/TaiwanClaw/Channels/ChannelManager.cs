@@ -10,6 +10,7 @@ public class ChannelManager
     private readonly MessageBus _bus;
     private CancellationTokenSource? _dispatchCts;
     private Task? _dispatchTask;
+    private bool _started;
 
     private static readonly HashSet<string> InternalChannels =
         ["cli", "system", "subagent", "cron", "heartbeat"];
@@ -44,6 +45,8 @@ public class ChannelManager
     public async Task StartAllAsync(CancellationToken ct)
     {
         if (_channels.Count == 0) return;
+        if (_started) { Console.Error.WriteLine("[channels] Already started, ignoring duplicate StartAllAsync call"); return; }
+        _started = true;
 
         _dispatchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _dispatchTask = Task.Run(() => DispatchOutboundAsync(_dispatchCts.Token), ct);

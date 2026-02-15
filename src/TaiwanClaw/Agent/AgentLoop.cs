@@ -217,6 +217,7 @@ public class AgentLoop
         List<LLMMessage> messages, ProcessOptions opts, CancellationToken ct)
     {
         string finalContent = "";
+        int lastIteration = 0;
 
         for (int iteration = 1; iteration <= _maxIterations; iteration++)
         {
@@ -226,6 +227,8 @@ public class AgentLoop
                 ["max_tokens"] = _maxTokens,
                 ["temperature"] = _temperature
             };
+
+            lastIteration = iteration;
 
             LLMResponse response;
             try
@@ -287,7 +290,7 @@ public class AgentLoop
             }
         }
 
-        return (finalContent, _maxIterations);
+        return (finalContent, lastIteration);
     }
 
     private void MaybeSummarize(string sessionKey)

@@ -15,7 +15,13 @@ public abstract class SandboxedTool
     {
         if (!Restrict) return true;
         var full = Path.GetFullPath(path);
-        return full.StartsWith(Workspace, StringComparison.OrdinalIgnoreCase);
+        // Ensure workspace ends with separator to prevent sibling dir bypass
+        // e.g. Workspace="C:\foo" must not allow "C:\foobar\secret.txt"
+        var workspaceWithSep = Workspace.EndsWith(Path.DirectorySeparatorChar)
+            ? Workspace
+            : Workspace + Path.DirectorySeparatorChar;
+        return full.Equals(Workspace, StringComparison.OrdinalIgnoreCase)
+            || full.StartsWith(workspaceWithSep, StringComparison.OrdinalIgnoreCase);
     }
 
     protected string ResolvePath(string path)

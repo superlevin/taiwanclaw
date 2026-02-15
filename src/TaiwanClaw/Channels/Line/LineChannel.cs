@@ -159,7 +159,11 @@ public class LineChannel : BaseChannel
             if (payload?.Events != null)
             {
                 foreach (var evt in payload.Events)
-                    _ = Task.Run(() => ProcessEventAsync(evt));
+                    _ = Task.Run(async () =>
+                    {
+                        try { await ProcessEventAsync(evt); }
+                        catch (Exception ex) { Console.Error.WriteLine($"[line] Event processing error: {ex.Message}"); }
+                    }, _cts?.Token ?? default);
             }
         }
         catch (Exception ex)

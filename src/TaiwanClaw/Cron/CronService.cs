@@ -50,6 +50,7 @@ public class CronService : IDisposable
 
     public void Start()
     {
+        _timer?.Dispose();
         _timer = new Timer(async _ => await Tick(), null, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30));
     }
 
@@ -171,8 +172,9 @@ public class CronService : IDisposable
                     var next = expr.GetNextOccurrence(DateTimeOffset.UtcNow, tz);
                     job.State.NextRunAtMs = next?.ToUnixTimeMilliseconds();
                 }
-                catch
+                catch (Exception ex)
                 {
+                    Console.Error.WriteLine($"[cron] Failed to parse cron expression '{job.Schedule.Expr}' for job '{job.Name}': {ex.Message}");
                     job.State.NextRunAtMs = now + 3600_000; // fallback: 1 hour
                 }
                 break;
@@ -188,7 +190,7 @@ public class CronService : IDisposable
                 var json = File.ReadAllText(_storePath);
                 _jobs = JsonSerializer.Deserialize<List<CronJob>>(json) ?? new();
             }
-            catch { _jobs = new(); }
+            catch (Exception ex) { Console.Error.WriteLine($"[cron] Failed to load jobs from {_storePath}: {ex.Message}"); _jobs = new(); }
         }
     }
 

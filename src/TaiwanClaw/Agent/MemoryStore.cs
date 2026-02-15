@@ -20,7 +20,7 @@ public class MemoryStore
         {
             return File.Exists(_memoryFile) ? File.ReadAllText(_memoryFile) : "";
         }
-        catch { return ""; }
+        catch (Exception ex) { Console.Error.WriteLine($"[memory] Failed to read long-term memory: {ex.Message}"); return ""; }
     }
 
     public void WriteLongTerm(string content)
@@ -35,7 +35,7 @@ public class MemoryStore
         {
             return File.Exists(todayFile) ? File.ReadAllText(todayFile) : "";
         }
-        catch { return ""; }
+        catch (Exception ex) { Console.Error.WriteLine($"[memory] Failed to read today's notes: {ex.Message}"); return ""; }
     }
 
     public void AppendToday(string content)
@@ -45,7 +45,8 @@ public class MemoryStore
         Directory.CreateDirectory(monthDir);
 
         string existing = "";
-        try { if (File.Exists(todayFile)) existing = File.ReadAllText(todayFile); } catch { }
+        try { if (File.Exists(todayFile)) existing = File.ReadAllText(todayFile); }
+        catch (Exception ex) { Console.Error.WriteLine($"[memory] Failed to read existing today file: {ex.Message}"); }
 
         string newContent;
         if (string.IsNullOrEmpty(existing))
@@ -76,7 +77,7 @@ public class MemoryStore
                 if (File.Exists(filePath))
                     notes.Add(File.ReadAllText(filePath));
             }
-            catch { }
+            catch (Exception ex) { Console.Error.WriteLine($"[memory] Failed to read daily note {filePath}: {ex.Message}"); }
         }
 
         if (notes.Count == 0) return "";

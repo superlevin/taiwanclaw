@@ -109,7 +109,7 @@ public class SkillsLoader
                 };
             }
         }
-        catch { }
+        catch (Exception ex) { Console.Error.WriteLine($"[skills] Failed to extract metadata from {skillMdPath}: {ex.Message}"); }
         return new SkillMetadata();
     }
 
@@ -136,7 +136,7 @@ public class SkillsLoader
                     return trimmed;
             }
         }
-        catch { }
+        catch (Exception ex) { Console.Error.WriteLine($"[skills] Failed to extract description: {ex.Message}"); }
         return "No description";
     }
 

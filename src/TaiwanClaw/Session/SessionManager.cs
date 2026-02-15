@@ -82,8 +82,9 @@ public class SessionManager
                     var json = File.ReadAllText(path);
                     return JsonSerializer.Deserialize<SessionData>(json) ?? new SessionData();
                 }
-                catch
+                catch (Exception ex)
                 {
+                    Console.Error.WriteLine($"[session] Failed to load session '{key}': {ex.Message}");
                     return new SessionData();
                 }
             }

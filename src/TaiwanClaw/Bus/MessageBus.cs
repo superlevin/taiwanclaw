@@ -45,7 +45,8 @@ public class MessageBus : IDisposable
 
     public void PublishOutbound(OutboundMessage msg)
     {
-        _outbound.Writer.TryWrite(msg);
+        if (!_outbound.Writer.TryWrite(msg))
+            Console.Error.WriteLine($"[bus] Outbound channel full, message to {msg.Channel}:{msg.ChatID} dropped");
     }
 
     public async ValueTask<OutboundMessage?> SubscribeOutboundAsync(CancellationToken ct)

@@ -88,7 +88,7 @@ public class HttpProvider : ILLMProvider
         if (!string.IsNullOrEmpty(_apiKey))
             request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _apiKey);
 
-        var response = await _http.SendAsync(request, ct);
+        using var response = await _http.SendAsync(request, ct);
         var responseBody = await response.Content.ReadAsStringAsync(ct);
 
         if (!response.IsSuccessStatusCode)
@@ -124,7 +124,11 @@ public class HttpProvider : ILLMProvider
         if (choice.TryGetProperty("finish_reason", out var fr))
             result.FinishReason = fr.GetString() ?? "stop";
 
-        var message = choice.GetProperty("message");
+        if (!choice.TryGetProperty("message", out var message))
+        {
+            result.FinishReason = "stop";
+            return result;
+        }
         if (message.TryGetProperty("content", out var content))
             result.Content = content.GetString() ?? "";
 
